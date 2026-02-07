@@ -4,6 +4,7 @@
  * - Gaze estimation from iris + head pose
  * - 1€ Filter smoothing
  */
+import { OneEuroFilter } from './filters.js';
 
 let FaceLandmarkerCls, FilesetResolverCls;
 
@@ -289,56 +290,5 @@ export class FaceTracker {
       ctx.arc(p.x * w, p.y * h, 1, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-}
-
-
-/* ── 1€ Filter ── */
-class OneEuroFilter {
-  constructor(freq, minCutoff, beta, dCutoff) {
-    this.freq = freq;
-    this.minCutoff = minCutoff;
-    this.beta = beta;
-    this.dCutoff = dCutoff;
-    this._xFilt = new LowPassFilter();
-    this._dxFilt = new LowPassFilter();
-    this._lastTime = null;
-  }
-
-  _alpha(cutoff) {
-    const te = 1.0 / this.freq;
-    const tau = 1.0 / (2 * Math.PI * cutoff);
-    return 1.0 / (1.0 + tau / te);
-  }
-
-  filter(x, timestamp) {
-    if (this._lastTime !== null && timestamp !== this._lastTime) {
-      this.freq = 1.0 / (timestamp - this._lastTime);
-    }
-    this._lastTime = timestamp;
-    const prevX = this._xFilt.hasLast ? this._xFilt.last : x;
-    const dx = (x - prevX) * this.freq;
-    const edx = this._dxFilt.filter(dx, this._alpha(this.dCutoff));
-    const cutoff = this.minCutoff + this.beta * Math.abs(edx);
-    return this._xFilt.filter(x, this._alpha(cutoff));
-  }
-}
-
-class LowPassFilter {
-  constructor() {
-    this._s = 0;
-    this.hasLast = false;
-    this.last = 0;
-  }
-
-  filter(value, alpha) {
-    this.last = value;
-    if (!this.hasLast) {
-      this.hasLast = true;
-      this._s = value;
-    } else {
-      this._s = alpha * value + (1 - alpha) * this._s;
-    }
-    return this._s;
   }
 }

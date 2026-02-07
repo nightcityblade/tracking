@@ -2,8 +2,11 @@
  * Pose monitoring module using MediaPipe Tasks Vision (PoseLandmarker).
  * - 33 body landmarks per person (nose, shoulders, hips, knees, ankles, etc.)
  * - Multi-person skeleton visualization with distinct colors
+ * - 1€ Filter temporal smoothing per landmark
+ * - Stable person ID tracking with velocity prediction
  * - Anomaly detection: fall, inactivity, zone departure (per person)
  */
+import { OneEuroFilter } from './filters.js';
 
 let PoseLandmarkerCls, FilesetResolverCls;
 
@@ -17,6 +20,12 @@ const LM = {
   L_KNEE: 25, R_KNEE: 26,
   L_ANKLE: 27, R_ANKLE: 28,
 };
+
+/* Joints used for multi-joint matching */
+const MATCH_JOINTS = [
+  LM.NOSE, LM.L_SHOULDER, LM.R_SHOULDER,
+  LM.L_HIP, LM.R_HIP, LM.L_ANKLE, LM.R_ANKLE,
+];
 
 /* ── Skeleton connections for drawing ── */
 const SKELETON = [
@@ -51,7 +60,7 @@ const PERSON_COLORS = [
 export class PoseMonitor {
   /**
    * @param {object} callbacks
-   * @param {(landmarks: object[], ctx: CanvasRenderingContext2D) => void} callbacks.onFrame
+   * @param {(tracked: Array<{id, landmarks}>, results: object) => void} callbacks.onFrame
    * @param {(type: string, detail: string) => void} callbacks.onAlert
    */
   constructor(callbacks) {
@@ -71,9 +80,9 @@ export class PoseMonitor {
 
     // Person tracking with stable IDs
     this._nextPersonId = 1;
-    this._trackedPersons = new Map(); // id → { hipX, hipY, landmarks, lastSeen, anomaly }
-    this._maxMatchDist = 0.15; // normalized — max hip distance to consider same person
-    this._staleFrames = 15;    // remove person after this many frames unseen
+    this._trackedPersons = new Map();
+    this._maxMatchDist = 0.20; // normalized — max combined distance for matching
+    this._staleTimeoutMs = 1500; // remove person after 1.5s unseen
 
     // Settings
     this.fallEnabled = true;
@@ -200,9 +209,31 @@ export class PoseMonitor {
     return this._video;
   }
 
+  /* ── Person Tracking ── */
+
   _resetState() {
     this._trackedPersons = new Map();
     this._nextPersonId = 1;
+  }
+
+  /** Create a fresh person record with filters and anomaly state */
+  _createPersonRecord() {
+    return {
+      hipX: 0, hipY: 0,
+      velX: 0, velY: 0,
+      landmarks: null,
+      lastSeen: 0,
+      filters: Array.from({ length: 33 }, () => ({
+        x: new OneEuroFilter(30, 1.0, 0.007, 1.0),
+        y: new OneEuroFilter(30, 1.0, 0.007, 1.0),
+      })),
+      anomaly: {
+        baselineHeight: null, heightSamples: [],
+        prevLandmarks: null, inactiveStart: null, fallCooldown: 0,
+        wasInsideZone: true,
+        movementWindow: [],
+      },
+    };
   }
 
   /** Compute hip center (normalized coords) */
@@ -213,22 +244,73 @@ export class PoseMonitor {
     };
   }
 
+  /** Apply per-landmark 1€ filtering. Returns smoothed landmark array. */
+  _smoothLandmarks(person, raw, now) {
+    const ts = now / 1000;
+    return raw.map((lm, i) => {
+      const f = person.filters[i];
+      return {
+        x: f.x.filter(lm.x, ts),
+        y: f.y.filter(lm.y, ts),
+        z: lm.z,
+        visibility: lm.visibility,
+      };
+    });
+  }
+
+  /** Weighted multi-joint distance between a detection and a tracked person. */
+  _personDistance(detLandmarks, person) {
+    if (!person.landmarks) {
+      const dHip = this._hipCenter(detLandmarks);
+      const dx = dHip.x - person.hipX;
+      const dy = dHip.y - person.hipY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    let totalDist = 0;
+    let totalWeight = 0;
+
+    for (const j of MATCH_JOINTS) {
+      const det = detLandmarks[j];
+      const trk = person.landmarks[j];
+      const vis = Math.min(det.visibility || 0, trk.visibility || 0);
+      if (vis < 0.3) continue;
+
+      const dx = det.x - trk.x;
+      const dy = det.y - trk.y;
+      totalDist += vis * Math.sqrt(dx * dx + dy * dy);
+      totalWeight += vis;
+    }
+
+    return totalWeight > 0 ? totalDist / totalWeight : Infinity;
+  }
+
   /**
-   * Match current detections to tracked persons using greedy nearest-hip matching.
-   * Returns array of { id, landmarks } in detection order.
+   * Match current detections to tracked persons.
+   * Uses multi-joint distance + velocity prediction with greedy assignment.
+   * Returns array of { id, landmarks } (smoothed).
    */
   _matchPersons(allLandmarks, now) {
     const detections = allLandmarks.map(lm => ({ lm, hip: this._hipCenter(lm) }));
     const matched = new Array(detections.length).fill(null);
     const usedIds = new Set();
 
-    // Build distance pairs: [detIdx, personId, dist]
+    // Build distance pairs with velocity-predicted positions
     const pairs = [];
     for (let di = 0; di < detections.length; di++) {
       for (const [pid, person] of this._trackedPersons) {
-        const dx = detections[di].hip.x - person.hipX;
-        const dy = detections[di].hip.y - person.hipY;
-        const dist = Math.sqrt(dx * dx + dy * dy);
+        // Multi-joint distance (primary)
+        const jointDist = this._personDistance(detections[di].lm, person);
+
+        // Velocity-predicted hip distance (secondary)
+        const predX = person.hipX + person.velX;
+        const predY = person.hipY + person.velY;
+        const dx = detections[di].hip.x - predX;
+        const dy = detections[di].hip.y - predY;
+        const predDist = Math.sqrt(dx * dx + dy * dy);
+
+        const dist = jointDist * 0.7 + predDist * 0.3;
+
         if (dist < this._maxMatchDist) {
           pairs.push([di, pid, dist]);
         }
@@ -249,27 +331,41 @@ export class PoseMonitor {
       let pid = matched[di];
       if (pid === null) {
         pid = this._nextPersonId++;
-        this._trackedPersons.set(pid, {
-          hipX: 0, hipY: 0, landmarks: null, lastSeen: 0,
-          anomaly: {
-            baselineHeight: null, heightSamples: [],
-            prevLandmarks: null, inactiveStart: null, fallCooldown: 0,
-          },
-        });
+        this._trackedPersons.set(pid, this._createPersonRecord());
       }
 
       const person = this._trackedPersons.get(pid);
-      person.hipX = detections[di].hip.x;
-      person.hipY = detections[di].hip.y;
-      person.landmarks = detections[di].lm;
+
+      // Reset filters if person was occluded for > 500ms
+      const timeSinceLastSeen = now - person.lastSeen;
+      if (person.lastSeen > 0 && timeSinceLastSeen > 500) {
+        for (const f of person.filters) {
+          f.x.reset();
+          f.y.reset();
+        }
+      }
+
+      // Smooth landmarks
+      const smoothed = this._smoothLandmarks(person, detections[di].lm, now);
+      const smoothedHip = this._hipCenter(smoothed);
+
+      // Update velocity before storing new position
+      const prevHipX = person.hipX;
+      const prevHipY = person.hipY;
+      person.velX = smoothedHip.x - prevHipX;
+      person.velY = smoothedHip.y - prevHipY;
+
+      person.hipX = smoothedHip.x;
+      person.hipY = smoothedHip.y;
+      person.landmarks = smoothed;
       person.lastSeen = now;
-      result.push({ id: pid, landmarks: detections[di].lm });
+      result.push({ id: pid, landmarks: smoothed });
     }
 
     // Remove stale persons not seen recently
     for (const [pid, person] of this._trackedPersons) {
       if (!usedIds.has(pid) && !result.some(r => r.id === pid)) {
-        if (now - person.lastSeen > (1000 / 30) * this._staleFrames) {
+        if (now - person.lastSeen > this._staleTimeoutMs) {
           this._trackedPersons.delete(pid);
         }
       }
@@ -277,6 +373,8 @@ export class PoseMonitor {
 
     return result;
   }
+
+  /* ── Frame Processing ── */
 
   _processFrame() {
     if (!this._active) return;
@@ -314,7 +412,7 @@ export class PoseMonitor {
       return;
     }
 
-    // Filter out low-confidence poses (average visibility < 0.5)
+    // Filter out low-confidence poses (average visibility < 0.6)
     const allLandmarks = results.landmarks.filter(lm => this._avgVisibility(lm) > 0.6);
     this.numPeople = allLandmarks.length;
 
@@ -329,7 +427,7 @@ export class PoseMonitor {
     for (const lm of allLandmarks) totalConf += this._avgVisibility(lm);
     this.confidence = totalConf / allLandmarks.length;
 
-    // Match detections to tracked persons (stable IDs)
+    // Match detections to tracked persons (stable IDs + smoothing)
     const tracked = this._matchPersons(allLandmarks, now);
 
     // Per-person anomaly detection using stable IDs
@@ -340,7 +438,7 @@ export class PoseMonitor {
 
       this._detectFall(landmarks, now, ps, label);
       this._detectInactivity(landmarks, now, ps, label);
-      this._detectZoneDeparture(landmarks, label);
+      this._detectZoneDeparture(landmarks, ps, label);
 
       ps.prevLandmarks = landmarks;
     }
@@ -388,7 +486,7 @@ export class PoseMonitor {
     }
   }
 
-  /* ── Inactivity Detection (per person) ── */
+  /* ── Inactivity Detection (per person, windowed average) ── */
   _detectInactivity(lm, now, ps, label) {
     if (!this.inactivityEnabled) return;
     if (!ps.prevLandmarks) return;
@@ -401,8 +499,18 @@ export class PoseMonitor {
       totalMove += Math.sqrt(dx * dx + dy * dy);
     }
 
-    const threshold = 0.005;
-    if (totalMove < threshold) {
+    // Windowed average movement (15 frames ≈ 0.5s)
+    ps.movementWindow.push(totalMove);
+    if (ps.movementWindow.length > 15) {
+      ps.movementWindow.shift();
+    }
+
+    const avgMove = ps.movementWindow.reduce((a, b) => a + b, 0)
+                    / ps.movementWindow.length;
+
+    // Lower threshold since smoothed landmarks have much less jitter
+    const threshold = 0.002;
+    if (avgMove < threshold) {
       if (!ps.inactiveStart) ps.inactiveStart = now;
       const elapsed = (now - ps.inactiveStart) / 1000;
       if (elapsed >= this.inactivitySeconds) {
@@ -414,20 +522,24 @@ export class PoseMonitor {
     }
   }
 
-  /* ── Zone Departure Detection (per person) ── */
-  _detectZoneDeparture(lm, label) {
+  /* ── Zone Departure Detection (transition-based, per person) ── */
+  _detectZoneDeparture(lm, ps, label) {
     if (!this.zoneEnabled) return;
 
     const hipX = (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2;
     const hipY = (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2;
 
     const z = this.safeZone;
-    if (hipX < z.x || hipX > z.x + z.w || hipY < z.y || hipY > z.y + z.h) {
+    const inside = hipX >= z.x && hipX <= z.x + z.w &&
+                   hipY >= z.y && hipY <= z.y + z.h;
+
+    if (!inside && ps.wasInsideZone) {
       this._onAlert('zone', `${label}エリア外に出ました`);
     }
+    ps.wasInsideZone = inside;
   }
 
-  /* ── Skeleton Drawing (per person with distinct colors) ── */
+  /* ── Skeleton Drawing (per person with distinct colors, confidence-weighted) ── */
   drawSkeleton(ctx, lm, w, h, personIdx = 0) {
     const colors = PERSON_COLORS[personIdx % PERSON_COLORS.length];
 
@@ -436,12 +548,13 @@ export class PoseMonitor {
 
     // Dark outline pass (for contrast against bright backgrounds)
     ctx.save();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.lineWidth = 8;
     ctx.lineCap = 'round';
     for (const [a, b] of SKELETON) {
       const pa = lm[a], pb = lm[b];
       if (!valid(pa) || !valid(pb)) continue;
+      const vis = Math.max(0.3, Math.min(pa.visibility || 0, pb.visibility || 0));
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.6 * vis})`;
+      ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.moveTo(pa.x * w, pa.y * h);
       ctx.lineTo(pb.x * w, pb.y * h);
@@ -459,14 +572,17 @@ export class PoseMonitor {
     for (const [a, b] of SKELETON) {
       const pa = lm[a], pb = lm[b];
       if (!valid(pa) || !valid(pb)) continue;
+      const vis = Math.max(0.3, Math.min(pa.visibility || 0, pb.visibility || 0));
+      ctx.globalAlpha = vis;
       ctx.beginPath();
       ctx.moveTo(pa.x * w, pa.y * h);
       ctx.lineTo(pb.x * w, pb.y * h);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1.0;
     ctx.restore();
 
-    // Joints with dark outline
+    // Joints with dark outline, confidence-weighted opacity
     const MAJOR_JOINTS = [
       LM.NOSE, LM.L_SHOULDER, LM.R_SHOULDER,
       LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST,
@@ -476,14 +592,17 @@ export class PoseMonitor {
     for (const i of MAJOR_JOINTS) {
       const p = lm[i];
       if (!valid(p)) continue;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      const vis = Math.max(0.3, p.visibility || 0);
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * vis})`;
       ctx.beginPath();
       ctx.arc(p.x * w, p.y * h, 8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = vis;
       ctx.fillStyle = colors.joint;
       ctx.beginPath();
       ctx.arc(p.x * w, p.y * h, 6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1.0;
     }
 
     // Hip center (for zone tracking)
