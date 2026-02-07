@@ -124,6 +124,15 @@ body {
 .btn-gaze:hover {
   filter: brightness(1.1);
 }
+.btn-monitor {
+  background: linear-gradient(135deg, #f78166, #ff9800);
+  border: none;
+  color: #0d1117;
+  text-decoration: none;
+}
+.btn-monitor:hover {
+  filter: brightness(1.1);
+}
 
 /* ── Control panel ── */
 .controls {

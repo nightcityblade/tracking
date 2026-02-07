@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Child Monitor — リアルタイム見守りトラッカー</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* ── Monitor-specific styles ── */
+    .monitor-layout {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .video-area {
+      flex: 1;
+      position: relative;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #camera-feed {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform: scaleX(-1);
+    }
+
+    #overlay-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+    #overlay-canvas.zone-setting {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+
+    /* Alert flash */
+    .alert-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 300;
+      background: rgba(248, 65, 53, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    .alert-overlay.visible {
+      opacity: 1;
+      animation: alertFlash 0.5s ease-in-out 3;
+    }
+    @keyframes alertFlash {
+      0%, 100% { background: rgba(248, 65, 53, 0.15); }
+      50% { background: rgba(248, 65, 53, 0.35); }
+    }
+    .alert-text {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #f44336;
+      text-shadow: 0 0 30px rgba(248, 65, 53, 0.5);
+      background: rgba(13, 17, 23, 0.85);
+      padding: 1rem 2.5rem;
+      border-radius: 16px;
+      border: 2px solid rgba(248, 65, 53, 0.5);
+    }
+
+    /* Side panel */
+    .side-panel {
+      width: 320px;
+      min-width: 320px;
+      background: rgba(22, 27, 34, 0.95);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-section {
+      padding: 1rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-section h3 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 0.6rem;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      margin-bottom: 0.3rem;
+    }
+    .stat-row .label { color: var(--text-muted); }
+    .stat-row .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.85rem;
+      margin-bottom: 0.4rem;
+    }
+    .toggle-row label { color: var(--text-muted); flex: 1; }
+    .toggle-row input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
+
+    .slider-compact {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.8rem;
+      margin-top: 0.3rem;
+    }
+    .slider-compact label { color: var(--text-muted); white-space: nowrap; }
+    .slider-compact input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .slider-compact .val { min-width: 28px; text-align: right; font-weight: 600; }
+
+    /* Event log */
+    .event-log-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.8rem 1.2rem;
+    }
+    .event-log-area h3 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+      position: sticky;
+      top: 0;
+      background: rgba(22, 27, 34, 0.95);
+      padding: 0.3rem 0;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      padding: 0.35rem 0;
+      border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+      animation: logIn 0.3s ease;
+    }
+    @keyframes logIn {
+      from { opacity: 0; transform: translateY(-8px); }
+    }
+    .log-time { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .log-type {
+      font-weight: 700; text-transform: uppercase; white-space: nowrap;
+      padding: 0 0.4rem; border-radius: 3px; font-size: 0.65rem;
+      display: flex; align-items: center;
+    }
+    .log-fall .log-type { background: rgba(248,65,53,0.2); color: #f44336; }
+    .log-inactivity .log-type { background: rgba(255,152,0,0.2); color: #ff9800; }
+    .log-zone .log-type { background: rgba(210,168,255,0.2); color: #d2a8ff; }
+    .log-detail { color: var(--text); }
+
+    .panel-btn-row {
+      display: flex;
+      gap: 0.5rem;
+      padding: 1rem 1.2rem;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 768px) {
+      .monitor-layout { flex-direction: column; }
+      .side-panel { width: 100%; min-width: 0; max-height: 50vh; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Alert overlay -->
+  <div id="alert-overlay" class="alert-overlay">
+    <div id="alert-text" class="alert-text"></div>
+  </div>
+
+  <div class="monitor-layout">
+    <!-- Video area -->
+    <div class="video-area">
+      <video id="camera-feed" muted playsinline></video>
+      <canvas id="overlay-canvas"></canvas>
+    </div>
+
+    <!-- Side panel -->
+    <div class="side-panel">
+      <div class="panel-section">
+        <h3>Monitor</h3>
+        <div class="stat-row">
+          <span class="label"><span id="status-indicator" class="status-dot off"></span>Status</span>
+          <span class="value" id="status-text">Ready</span>
+        </div>
+        <div class="stat-row">
+          <span class="label">FPS</span>
+          <span class="value" id="fps-value">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="label">Confidence</span>
+          <span class="value" id="confidence-value">—</span>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h3>Detection</h3>
+        <div class="toggle-row">
+          <label>Fall Detection</label>
+          <input type="checkbox" id="chk-fall" checked>
+        </div>
+        <div class="toggle-row">
+          <label>Inactivity Alert</label>
+          <input type="checkbox" id="chk-inactive" checked>
+        </div>
+        <div class="slider-compact">
+          <label>Timeout</label>
+          <input type="range" id="inactive-time" min="5" max="120" value="30">
+          <span class="val" id="inactive-val">30s</span>
+        </div>
+        <div class="toggle-row" style="margin-top:0.5rem;">
+          <label>Zone Alert</label>
+          <input type="checkbox" id="chk-zone">
+        </div>
+        <button id="btn-set-zone" class="btn-sm" disabled style="margin-top:0.4rem;width:100%;">Set Safe Zone</button>
+      </div>
+
+      <!-- Event log -->
+      <div class="event-log-area">
+        <h3>Event Log</h3>
+        <div id="event-log"></div>
+      </div>
+
+      <!-- Bottom buttons -->
+      <div class="panel-btn-row">
+        <button id="btn-start" class="btn-sm" style="flex:1;background:linear-gradient(135deg,#3fb950,#58a6ff);border:none;color:#0d1117;">Start</button>
+        <button id="btn-stop" class="btn-sm" disabled style="flex:1;">Stop</button>
+        <button id="btn-back" class="btn-sm" style="flex:none;">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/monitor-app.js"></script>
+</body>
+</html>
