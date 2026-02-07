@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Face Tracker — リアルタイム顔トラッキング &amp; ヒートマップ</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Heatmap overlay -->
+  <canvas id="heatmap-canvas"></canvas>
+
+  <!-- Face mesh overlay -->
+  <canvas id="mesh-canvas"></canvas>
+
+  <!-- Landing screen -->
+  <section id="landing" class="landing">
+    <h1>Face Tracker</h1>
+    <p class="sub">顔の向き・視線をリアルタイムに検出し、ヒートマップで可視化</p>
+    <div class="mode-buttons">
+      <button id="btn-face" class="btn btn-gaze">Face Tracking</button>
+      <button id="btn-mouse" class="btn btn-primary">Mouse Tracking</button>
+    </div>
+  </section>
+
+  <!-- Background demo content -->
+  <div id="demo-content" class="demo-content">
+    <div class="demo-card">
+      <h2>ページを自由に見てください</h2>
+      <p>あなたの顔の向き・視線がヒートマップとして記録されています</p>
+    </div>
+
+    <div class="demo-grid">
+      <div class="demo-box">
+        <div class="icon">A</div>
+        <div>テキスト</div>
+      </div>
+      <div class="demo-box">
+        <div class="icon" style="width:40px;height:40px;margin:0 auto 0.4rem;border-radius:50%;background:linear-gradient(135deg,#58a6ff,#3fb950);"></div>
+        <div>図形</div>
+      </div>
+      <div class="demo-box">
+        <div class="icon" style="width:40px;height:40px;margin:0 auto 0.4rem;border-radius:4px;background:linear-gradient(135deg,#f78166,#d2a8ff);"></div>
+        <div>カラー</div>
+      </div>
+      <div class="demo-box">
+        <div class="icon" style="font-size:2rem;font-weight:800;">1</div>
+        <div>数字</div>
+      </div>
+      <div class="demo-box">
+        <div class="icon" style="font-size:1.2rem;font-weight:700;">Click</div>
+        <div>ボタン</div>
+      </div>
+      <div class="demo-box">
+        <div class="icon" style="width:40px;height:6px;margin:0.8rem auto;border-radius:3px;background:var(--accent);"></div>
+        <div>バー</div>
+      </div>
+    </div>
+
+    <div class="demo-card">
+      <h2 style="font-size:1.2rem;">どこを一番見ていますか？</h2>
+      <p>右上のパネルでヒートマップを確認できます</p>
+    </div>
+  </div>
+
+  <!-- Control panel -->
+  <div id="controls" class="controls">
+    <h3>Tracker</h3>
+
+    <div class="status-row">
+      <span class="label"><span id="status-indicator" class="status-dot off"></span>Status</span>
+      <span class="value" id="mode-value">—</span>
+    </div>
+
+    <div class="status-row">
+      <span class="label">Points</span>
+      <span class="value" id="points-value">0</span>
+    </div>
+
+    <div class="status-row">
+      <span class="label">FPS</span>
+      <span class="value" id="fps-value">—</span>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="slider-row">
+      <label>Opacity</label>
+      <input type="range" id="opacity-slider" min="10" max="100" value="60">
+      <span id="opacity-value" style="font-size:0.8rem;min-width:32px;text-align:right;">60%</span>
+    </div>
+
+    <div id="mesh-toggle-row" class="slider-row" style="display:none;">
+      <label>Mesh</label>
+      <button id="btn-mesh-toggle" class="btn-sm active" style="flex:none;">ON</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="btn-row">
+      <button id="btn-pause" class="btn-sm">Pause</button>
+      <button id="btn-clear" class="btn-sm danger">Clear</button>
+    </div>
+    <div class="btn-row">
+      <button id="btn-timelapse" class="btn-sm">Timelapse</button>
+      <button id="btn-back" class="btn-sm">Back</button>
+    </div>
+  </div>
+
+  <!-- Timelapse bar -->
+  <div id="timelapse-bar" class="timelapse-bar">
+    <button id="tl-play" class="btn-sm" style="flex:none;width:70px;">Play</button>
+    <input type="range" id="tl-slider" min="0" max="1" value="0">
+    <span id="tl-label" class="tl-label">0 / 0</span>
+    <div class="slider-row" style="flex:none;gap:0.4rem;">
+      <label style="font-size:0.75rem;">Speed</label>
+      <input type="range" id="tl-speed" min="1" max="50" value="5" style="width:60px;">
+    </div>
+    <button id="tl-close" class="btn-sm" style="flex:none;width:60px;">Close</button>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
