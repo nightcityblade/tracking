@@ -102,21 +102,27 @@ export class PoseMonitor {
       this._poseLandmarker = await PoseLandmarkerCls.createFromOptions(filesetResolver, {
         baseOptions: {
           modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task',
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
         numPoses: 5,
+        minPoseDetectionConfidence: 0.6,
+        minPosePresenceConfidence: 0.6,
+        minTrackingConfidence: 0.6,
       });
     } catch {
       this._poseLandmarker = await PoseLandmarkerCls.createFromOptions(filesetResolver, {
         baseOptions: {
           modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task',
           delegate: 'CPU',
         },
         runningMode: 'VIDEO',
         numPoses: 5,
+        minPoseDetectionConfidence: 0.6,
+        minPosePresenceConfidence: 0.6,
+        minTrackingConfidence: 0.6,
       });
     }
 
@@ -244,8 +250,15 @@ export class PoseMonitor {
       return;
     }
 
-    const allLandmarks = results.landmarks;
+    // Filter out low-confidence poses (average visibility < 0.5)
+    const allLandmarks = results.landmarks.filter(lm => this._avgVisibility(lm) > 0.5);
     this.numPeople = allLandmarks.length;
+
+    if (allLandmarks.length === 0) {
+      this.confidence = 0;
+      this._onFrame(null, results);
+      return;
+    }
 
     // Average confidence across all detected people
     let totalConf = 0;
@@ -356,8 +369,8 @@ export class PoseMonitor {
   drawSkeleton(ctx, lm, w, h, personIdx = 0) {
     const colors = PERSON_COLORS[personIdx % PERSON_COLORS.length];
 
-    // Filter out landmarks with clearly invalid positions (outside frame)
-    const valid = (p) => p.x > 0.01 && p.x < 0.99 && p.y > 0.01 && p.y < 0.99;
+    // Filter out landmarks with low visibility or clearly invalid positions
+    const valid = (p) => p.x > 0.01 && p.x < 0.99 && p.y > 0.01 && p.y < 0.99 && (p.visibility || 0) > 0.5;
 
     // Dark outline pass (for contrast against bright backgrounds)
     ctx.save();
