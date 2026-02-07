@@ -34,14 +34,14 @@ let zoneStart = null;
 
 /* ── Monitor instance ── */
 const monitor = new PoseMonitor({
-  onFrame: (allLandmarks, results) => {
+  onFrame: (trackedPersons, results) => {
     const w = overlayEl.width;
     const h = overlayEl.height;
     overlayCtx.clearRect(0, 0, w, h);
 
-    if (allLandmarks) {
-      for (let i = 0; i < allLandmarks.length; i++) {
-        monitor.drawSkeleton(overlayCtx, allLandmarks[i], w, h, i);
+    if (trackedPersons) {
+      for (const { id, landmarks } of trackedPersons) {
+        monitor.drawSkeleton(overlayCtx, landmarks, w, h, id);
       }
     }
     monitor.drawSafeZone(overlayCtx, w, h);

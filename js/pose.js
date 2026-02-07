@@ -69,8 +69,11 @@ export class PoseMonitor {
     this.confidence = 0;
     this.numPeople = 0;
 
-    // Per-person anomaly detection state (keyed by person index)
-    this._personState = new Map();
+    // Person tracking with stable IDs
+    this._nextPersonId = 1;
+    this._trackedPersons = new Map(); // id → { hipX, hipY, landmarks, lastSeen, anomaly }
+    this._maxMatchDist = 0.15; // normalized — max hip distance to consider same person
+    this._staleFrames = 15;    // remove person after this many frames unseen
 
     // Settings
     this.fallEnabled = true;
@@ -198,20 +201,81 @@ export class PoseMonitor {
   }
 
   _resetState() {
-    this._personState = new Map();
+    this._trackedPersons = new Map();
+    this._nextPersonId = 1;
   }
 
-  _getPersonState(idx) {
-    if (!this._personState.has(idx)) {
-      this._personState.set(idx, {
-        baselineHeight: null,
-        heightSamples: [],
-        prevLandmarks: null,
-        inactiveStart: null,
-        fallCooldown: 0,
-      });
+  /** Compute hip center (normalized coords) */
+  _hipCenter(lm) {
+    return {
+      x: (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2,
+      y: (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2,
+    };
+  }
+
+  /**
+   * Match current detections to tracked persons using greedy nearest-hip matching.
+   * Returns array of { id, landmarks } in detection order.
+   */
+  _matchPersons(allLandmarks, now) {
+    const detections = allLandmarks.map(lm => ({ lm, hip: this._hipCenter(lm) }));
+    const matched = new Array(detections.length).fill(null);
+    const usedIds = new Set();
+
+    // Build distance pairs: [detIdx, personId, dist]
+    const pairs = [];
+    for (let di = 0; di < detections.length; di++) {
+      for (const [pid, person] of this._trackedPersons) {
+        const dx = detections[di].hip.x - person.hipX;
+        const dy = detections[di].hip.y - person.hipY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < this._maxMatchDist) {
+          pairs.push([di, pid, dist]);
+        }
+      }
     }
-    return this._personState.get(idx);
+
+    // Greedy: sort by distance, assign closest pairs first
+    pairs.sort((a, b) => a[2] - b[2]);
+    for (const [di, pid] of pairs) {
+      if (matched[di] !== null || usedIds.has(pid)) continue;
+      matched[di] = pid;
+      usedIds.add(pid);
+    }
+
+    // Update matched and create new persons for unmatched detections
+    const result = [];
+    for (let di = 0; di < detections.length; di++) {
+      let pid = matched[di];
+      if (pid === null) {
+        pid = this._nextPersonId++;
+        this._trackedPersons.set(pid, {
+          hipX: 0, hipY: 0, landmarks: null, lastSeen: 0,
+          anomaly: {
+            baselineHeight: null, heightSamples: [],
+            prevLandmarks: null, inactiveStart: null, fallCooldown: 0,
+          },
+        });
+      }
+
+      const person = this._trackedPersons.get(pid);
+      person.hipX = detections[di].hip.x;
+      person.hipY = detections[di].hip.y;
+      person.landmarks = detections[di].lm;
+      person.lastSeen = now;
+      result.push({ id: pid, landmarks: detections[di].lm });
+    }
+
+    // Remove stale persons not seen recently
+    for (const [pid, person] of this._trackedPersons) {
+      if (!usedIds.has(pid) && !result.some(r => r.id === pid)) {
+        if (now - person.lastSeen > (1000 / 30) * this._staleFrames) {
+          this._trackedPersons.delete(pid);
+        }
+      }
+    }
+
+    return result;
   }
 
   _processFrame() {
@@ -265,25 +329,23 @@ export class PoseMonitor {
     for (const lm of allLandmarks) totalConf += this._avgVisibility(lm);
     this.confidence = totalConf / allLandmarks.length;
 
-    // Per-person anomaly detection
-    for (let i = 0; i < allLandmarks.length; i++) {
-      const lm = allLandmarks[i];
-      const ps = this._getPersonState(i);
-      const label = allLandmarks.length > 1 ? `Person ${i + 1}: ` : '';
+    // Match detections to tracked persons (stable IDs)
+    const tracked = this._matchPersons(allLandmarks, now);
 
-      this._detectFall(lm, now, ps, label);
-      this._detectInactivity(lm, now, ps, label);
-      this._detectZoneDeparture(lm, label);
+    // Per-person anomaly detection using stable IDs
+    for (const { id, landmarks } of tracked) {
+      const person = this._trackedPersons.get(id);
+      const ps = person.anomaly;
+      const label = tracked.length > 1 ? `Person ${id}: ` : '';
 
-      ps.prevLandmarks = lm;
+      this._detectFall(landmarks, now, ps, label);
+      this._detectInactivity(landmarks, now, ps, label);
+      this._detectZoneDeparture(landmarks, label);
+
+      ps.prevLandmarks = landmarks;
     }
 
-    // Clean up stale person states
-    for (const key of this._personState.keys()) {
-      if (key >= allLandmarks.length) this._personState.delete(key);
-    }
-
-    this._onFrame(allLandmarks, results);
+    this._onFrame(tracked, results);
   }
 
   _avgVisibility(lm) {
@@ -436,14 +498,14 @@ export class PoseMonitor {
     ctx.arc(hipX * w, hipY * h, 9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Person label
+    // Person label (personIdx is now a stable person ID)
     if (this.numPeople > 1) {
       ctx.font = 'bold 16px sans-serif';
       ctx.fillStyle = colors.label;
       ctx.strokeStyle = '#0d1117';
       ctx.lineWidth = 3;
-      ctx.strokeText(`P${personIdx + 1}`, hipX * w + 14, hipY * h - 6);
-      ctx.fillText(`P${personIdx + 1}`, hipX * w + 14, hipY * h - 6);
+      ctx.strokeText(`P${personIdx}`, hipX * w + 14, hipY * h - 6);
+      ctx.fillText(`P${personIdx}`, hipX * w + 14, hipY * h - 6);
     }
   }
 
