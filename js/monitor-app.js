@@ -12,6 +12,7 @@ const elStatus     = document.getElementById('status-indicator');
 const elStatusText = document.getElementById('status-text');
 const elFps        = document.getElementById('fps-value');
 const elConfidence = document.getElementById('confidence-value');
+const elPeople     = document.getElementById('people-value');
 
 const btnStart     = document.getElementById('btn-start');
 const btnDemo      = document.getElementById('btn-demo');
@@ -33,19 +34,22 @@ let zoneStart = null;
 
 /* ── Monitor instance ── */
 const monitor = new PoseMonitor({
-  onFrame: (lm, results) => {
+  onFrame: (allLandmarks, results) => {
     const w = overlayEl.width;
     const h = overlayEl.height;
     overlayCtx.clearRect(0, 0, w, h);
 
-    if (lm) {
-      monitor.drawSkeleton(overlayCtx, lm, w, h);
+    if (allLandmarks) {
+      for (let i = 0; i < allLandmarks.length; i++) {
+        monitor.drawSkeleton(overlayCtx, allLandmarks[i], w, h, i);
+      }
     }
     monitor.drawSafeZone(overlayCtx, w, h);
 
     // Update stats
     elFps.textContent = monitor.fps;
     elConfidence.textContent = (monitor.confidence * 100).toFixed(0) + '%';
+    elPeople.textContent = monitor.numPeople;
   },
 
   onAlert: (type, detail) => {
@@ -131,6 +135,7 @@ btnStop.addEventListener('click', () => {
   elStatusText.textContent = 'Stopped';
   elFps.textContent = '—';
   elConfidence.textContent = '—';
+  elPeople.textContent = '—';
   btnStart.disabled = false;
   btnDemo.disabled = false;
   btnStop.disabled = true;

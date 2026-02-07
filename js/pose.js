@@ -1,8 +1,8 @@
 /**
  * Pose monitoring module using MediaPipe Tasks Vision (PoseLandmarker).
- * - 33 body landmarks (nose, shoulders, hips, knees, ankles, etc.)
- * - Skeleton visualization
- * - Anomaly detection: fall, inactivity, zone departure
+ * - 33 body landmarks per person (nose, shoulders, hips, knees, ankles, etc.)
+ * - Multi-person skeleton visualization with distinct colors
+ * - Anomaly detection: fall, inactivity, zone departure (per person)
  */
 
 let PoseLandmarkerCls, FilesetResolverCls;
@@ -39,6 +39,15 @@ const SKELETON = [
   [LM.R_KNEE, LM.R_ANKLE],
 ];
 
+/* ── Per-person colors (skeleton line, joint, hip center) ── */
+const PERSON_COLORS = [
+  { line: 'rgba(63, 185, 80, 0.8)',  joint: 'rgba(88, 166, 255, 0.9)',  hip: 'rgba(248, 129, 102, 0.9)', label: '#3fb950' },
+  { line: 'rgba(210, 168, 255, 0.8)', joint: 'rgba(255, 166, 87, 0.9)',  hip: 'rgba(255, 100, 150, 0.9)', label: '#d2a8ff' },
+  { line: 'rgba(255, 213, 79, 0.8)',  joint: 'rgba(255, 138, 101, 0.9)', hip: 'rgba(129, 212, 250, 0.9)', label: '#ffd54f' },
+  { line: 'rgba(77, 208, 225, 0.8)',  joint: 'rgba(186, 104, 200, 0.9)', hip: 'rgba(255, 183, 77, 0.9)',  label: '#4dd0e1' },
+  { line: 'rgba(255, 138, 128, 0.8)', joint: 'rgba(129, 199, 132, 0.9)', hip: 'rgba(144, 164, 174, 0.9)', label: '#ff8a80' },
+];
+
 export class PoseMonitor {
   /**
    * @param {object} callbacks
@@ -58,13 +67,10 @@ export class PoseMonitor {
     this.status = 'idle';
     this.fps = 0;
     this.confidence = 0;
+    this.numPeople = 0;
 
-    // Anomaly detection state
-    this._baselineHeight = null;    // body height when standing
-    this._heightSamples = [];       // for computing baseline
-    this._prevLandmarks = null;
-    this._inactiveStart = null;     // timestamp when movement stopped
-    this._fallCooldown = 0;         // prevent rapid re-alerts
+    // Per-person anomaly detection state (keyed by person index)
+    this._personState = new Map();
 
     // Settings
     this.fallEnabled = true;
@@ -100,7 +106,7 @@ export class PoseMonitor {
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
-        numPoses: 1,
+        numPoses: 5,
       });
     } catch {
       this._poseLandmarker = await PoseLandmarkerCls.createFromOptions(filesetResolver, {
@@ -110,7 +116,7 @@ export class PoseMonitor {
           delegate: 'CPU',
         },
         runningMode: 'VIDEO',
-        numPoses: 1,
+        numPoses: 5,
       });
     }
 
@@ -186,11 +192,20 @@ export class PoseMonitor {
   }
 
   _resetState() {
-    this._baselineHeight = null;
-    this._heightSamples = [];
-    this._prevLandmarks = null;
-    this._inactiveStart = null;
-    this._fallCooldown = 0;
+    this._personState = new Map();
+  }
+
+  _getPersonState(idx) {
+    if (!this._personState.has(idx)) {
+      this._personState.set(idx, {
+        baselineHeight: null,
+        heightSamples: [],
+        prevLandmarks: null,
+        inactiveStart: null,
+        fallCooldown: 0,
+      });
+    }
+    return this._personState.get(idx);
   }
 
   _processFrame() {
@@ -224,20 +239,38 @@ export class PoseMonitor {
   _handleResults(results, now) {
     if (!results.landmarks || results.landmarks.length === 0) {
       this.confidence = 0;
-      this._onFrame(null, null);
+      this.numPeople = 0;
+      this._onFrame(null, results);
       return;
     }
 
-    const lm = results.landmarks[0];
-    this.confidence = this._avgVisibility(lm);
+    const allLandmarks = results.landmarks;
+    this.numPeople = allLandmarks.length;
 
-    // Anomaly detection
-    this._detectFall(lm, now);
-    this._detectInactivity(lm, now);
-    this._detectZoneDeparture(lm);
+    // Average confidence across all detected people
+    let totalConf = 0;
+    for (const lm of allLandmarks) totalConf += this._avgVisibility(lm);
+    this.confidence = totalConf / allLandmarks.length;
 
-    this._prevLandmarks = lm;
-    this._onFrame(lm, results);
+    // Per-person anomaly detection
+    for (let i = 0; i < allLandmarks.length; i++) {
+      const lm = allLandmarks[i];
+      const ps = this._getPersonState(i);
+      const label = allLandmarks.length > 1 ? `Person ${i + 1}: ` : '';
+
+      this._detectFall(lm, now, ps, label);
+      this._detectInactivity(lm, now, ps, label);
+      this._detectZoneDeparture(lm, label);
+
+      ps.prevLandmarks = lm;
+    }
+
+    // Clean up stale person states
+    for (const key of this._personState.keys()) {
+      if (key >= allLandmarks.length) this._personState.delete(key);
+    }
+
+    this._onFrame(allLandmarks, results);
   }
 
   _avgVisibility(lm) {
@@ -246,10 +279,10 @@ export class PoseMonitor {
     return sum / lm.length;
   }
 
-  /* ── Fall Detection ── */
-  _detectFall(lm, now) {
+  /* ── Fall Detection (per person) ── */
+  _detectFall(lm, now, ps, label) {
     if (!this.fallEnabled) return;
-    if (now < this._fallCooldown) return;
+    if (now < ps.fallCooldown) return;
 
     const nose = lm[LM.NOSE];
     const lAnkle = lm[LM.L_ANKLE];
@@ -262,56 +295,52 @@ export class PoseMonitor {
     const bodyHeight = Math.abs(ankleY - nose.y);
 
     // Build baseline from first 60 frames (~2s)
-    if (this._heightSamples.length < 60) {
-      this._heightSamples.push(bodyHeight);
-      if (this._heightSamples.length === 60) {
-        this._heightSamples.sort((a, b) => a - b);
-        // Use 75th percentile as standing baseline
-        this._baselineHeight = this._heightSamples[Math.floor(60 * 0.75)];
+    if (ps.heightSamples.length < 60) {
+      ps.heightSamples.push(bodyHeight);
+      if (ps.heightSamples.length === 60) {
+        ps.heightSamples.sort((a, b) => a - b);
+        ps.baselineHeight = ps.heightSamples[Math.floor(60 * 0.75)];
       }
       return;
     }
 
-    // Check 1: Body height collapsed to <60% of baseline
-    const heightRatio = bodyHeight / this._baselineHeight;
-    // Check 2: Nose below knees (inverted body)
+    const heightRatio = bodyHeight / ps.baselineHeight;
     const noseBelow = nose.y > kneeY;
 
     if (heightRatio < 0.6 || noseBelow) {
-      this._onAlert('fall', `転倒検知 (体高比: ${(heightRatio * 100).toFixed(0)}%)`);
-      this._fallCooldown = now + 5000; // 5s cooldown
+      this._onAlert('fall', `${label}転倒検知 (体高比: ${(heightRatio * 100).toFixed(0)}%)`);
+      ps.fallCooldown = now + 5000;
     }
   }
 
-  /* ── Inactivity Detection ── */
-  _detectInactivity(lm, now) {
+  /* ── Inactivity Detection (per person) ── */
+  _detectInactivity(lm, now, ps, label) {
     if (!this.inactivityEnabled) return;
-    if (!this._prevLandmarks) return;
+    if (!ps.prevLandmarks) return;
 
-    // Sum of movement across key landmarks
     const keys = [LM.NOSE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
     let totalMove = 0;
     for (const k of keys) {
-      const dx = lm[k].x - this._prevLandmarks[k].x;
-      const dy = lm[k].y - this._prevLandmarks[k].y;
+      const dx = lm[k].x - ps.prevLandmarks[k].x;
+      const dy = lm[k].y - ps.prevLandmarks[k].y;
       totalMove += Math.sqrt(dx * dx + dy * dy);
     }
 
-    const threshold = 0.005; // normalized movement threshold per frame
+    const threshold = 0.005;
     if (totalMove < threshold) {
-      if (!this._inactiveStart) this._inactiveStart = now;
-      const elapsed = (now - this._inactiveStart) / 1000;
+      if (!ps.inactiveStart) ps.inactiveStart = now;
+      const elapsed = (now - ps.inactiveStart) / 1000;
       if (elapsed >= this.inactivitySeconds) {
-        this._onAlert('inactivity', `${Math.floor(elapsed)}秒間動きなし`);
-        this._inactiveStart = now; // reset to avoid spam
+        this._onAlert('inactivity', `${label}${Math.floor(elapsed)}秒間動きなし`);
+        ps.inactiveStart = now;
       }
     } else {
-      this._inactiveStart = null;
+      ps.inactiveStart = null;
     }
   }
 
-  /* ── Zone Departure Detection ── */
-  _detectZoneDeparture(lm) {
+  /* ── Zone Departure Detection (per person) ── */
+  _detectZoneDeparture(lm, label) {
     if (!this.zoneEnabled) return;
 
     const hipX = (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2;
@@ -319,14 +348,16 @@ export class PoseMonitor {
 
     const z = this.safeZone;
     if (hipX < z.x || hipX > z.x + z.w || hipY < z.y || hipY > z.y + z.h) {
-      this._onAlert('zone', 'エリア外に出ました');
+      this._onAlert('zone', `${label}エリア外に出ました`);
     }
   }
 
-  /* ── Skeleton Drawing ── */
-  drawSkeleton(ctx, lm, w, h) {
+  /* ── Skeleton Drawing (per person with distinct colors) ── */
+  drawSkeleton(ctx, lm, w, h, personIdx = 0) {
+    const colors = PERSON_COLORS[personIdx % PERSON_COLORS.length];
+
     // Connections
-    ctx.strokeStyle = 'rgba(63, 185, 80, 0.8)';
+    ctx.strokeStyle = colors.line;
     ctx.lineWidth = 3;
     for (const [a, b] of SKELETON) {
       const pa = lm[a], pb = lm[b];
@@ -338,7 +369,7 @@ export class PoseMonitor {
     }
 
     // Joints
-    ctx.fillStyle = 'rgba(88, 166, 255, 0.9)';
+    ctx.fillStyle = colors.joint;
     for (let i = 0; i < 33; i++) {
       const p = lm[i];
       if ((p.visibility || 0) < 0.3) continue;
@@ -350,10 +381,17 @@ export class PoseMonitor {
     // Hip center (for zone tracking)
     const hipX = (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2;
     const hipY = (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2;
-    ctx.fillStyle = 'rgba(248, 129, 102, 0.9)';
+    ctx.fillStyle = colors.hip;
     ctx.beginPath();
     ctx.arc(hipX * w, hipY * h, 8, 0, Math.PI * 2);
     ctx.fill();
+
+    // Person label
+    if (this.numPeople > 1) {
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillStyle = colors.label;
+      ctx.fillText(`P${personIdx + 1}`, hipX * w + 12, hipY * h - 4);
+    }
   }
 
   /* ── Safe Zone Drawing ── */
