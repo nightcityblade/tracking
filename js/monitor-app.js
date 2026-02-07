@@ -14,6 +14,7 @@ const elFps        = document.getElementById('fps-value');
 const elConfidence = document.getElementById('confidence-value');
 
 const btnStart     = document.getElementById('btn-start');
+const btnDemo      = document.getElementById('btn-demo');
 const btnStop      = document.getElementById('btn-stop');
 const btnBack      = document.getElementById('btn-back');
 
@@ -86,6 +87,40 @@ btnStart.addEventListener('click', async () => {
   }
 });
 
+/* ── Demo (sample video) ── */
+btnDemo.addEventListener('click', async () => {
+  btnDemo.disabled = true;
+  btnStart.disabled = true;
+  elStatusText.textContent = 'Loading...';
+
+  try {
+    await monitor.startWithVideo('assets/sample-child.mp4');
+    running = true;
+
+    const video = monitor.getVideo();
+    videoEl.src = video.src;
+    videoEl.muted = true;
+    videoEl.loop = true;
+    await videoEl.play();
+
+    const resizeOverlay = () => {
+      overlayEl.width = videoEl.clientWidth;
+      overlayEl.height = videoEl.clientHeight;
+    };
+    resizeOverlay();
+    window.addEventListener('resize', resizeOverlay);
+
+    elStatus.classList.add('on');
+    elStatus.classList.remove('off');
+    elStatusText.textContent = 'Demo Mode';
+    btnStop.disabled = false;
+  } catch (e) {
+    elStatusText.textContent = 'Error: ' + e.message;
+    btnDemo.disabled = false;
+    btnStart.disabled = false;
+  }
+});
+
 btnStop.addEventListener('click', () => {
   monitor.stop();
   running = false;
@@ -97,6 +132,7 @@ btnStop.addEventListener('click', () => {
   elFps.textContent = '—';
   elConfidence.textContent = '—';
   btnStart.disabled = false;
+  btnDemo.disabled = false;
   btnStop.disabled = true;
 });
 

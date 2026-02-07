@@ -96,7 +96,7 @@ export class PoseMonitor {
       this._poseLandmarker = await PoseLandmarkerCls.createFromOptions(filesetResolver, {
         baseOptions: {
           modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker.task',
+            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
@@ -106,7 +106,7 @@ export class PoseMonitor {
       this._poseLandmarker = await PoseLandmarkerCls.createFromOptions(filesetResolver, {
         baseOptions: {
           modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker.task',
+            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
           delegate: 'CPU',
         },
         runningMode: 'VIDEO',
@@ -135,6 +135,28 @@ export class PoseMonitor {
     });
 
     this._video.srcObject = this._stream;
+    await this._video.play();
+
+    this._lastTimestamp = -1;
+    this._processFrame();
+  }
+
+  /** Start with a video URL instead of camera */
+  async startWithVideo(videoUrl) {
+    if (!this._ready) await this.load();
+    this._active = true;
+    this.status = 'monitoring';
+
+    this._resetState();
+
+    this._video = document.createElement('video');
+    this._video.setAttribute('playsinline', '');
+    this._video.muted = true;
+    this._video.loop = true;
+    this._video.style.display = 'none';
+    document.body.appendChild(this._video);
+
+    this._video.src = videoUrl;
     await this._video.play();
 
     this._lastTimestamp = -1;
