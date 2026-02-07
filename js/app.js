@@ -1,11 +1,13 @@
 import { Heatmap } from './heatmap.js';
 import { MouseTracker } from './mouse.js';
 import { FaceTracker } from './face.js';
+import { GazeTracker } from './gaze.js';
 
 /* ── DOM refs ── */
 const landing     = document.getElementById('landing');
 const btnMouse    = document.getElementById('btn-mouse');
 const btnFace     = document.getElementById('btn-face');
+const btnWebgaze  = document.getElementById('btn-webgaze');
 const controls    = document.getElementById('controls');
 const demoContent = document.getElementById('demo-content');
 const heatCanvas  = document.getElementById('heatmap-canvas');
@@ -33,7 +35,7 @@ const btnTlClose    = document.getElementById('tl-close');
 const tlSpeedSlider = document.getElementById('tl-speed');
 
 /* ── State ── */
-let mode = null;        // 'mouse' | 'face'
+let mode = null;        // 'mouse' | 'face' | 'gaze'
 let paused = false;
 let meshVisible = true;
 let timelapseActive = false;
@@ -50,10 +52,12 @@ const face    = new FaceTracker(
   (x, y) => { if (!paused) heatmap.addPoint(x, y); },
   meshCanvas,
 );
+const gaze    = new GazeTracker((x, y) => { if (!paused) heatmap.addPoint(x, y); });
 
 /* ── Start modes ── */
-btnMouse.addEventListener('click', () => startMode('mouse'));
-btnFace.addEventListener('click',  () => startMode('face'));
+btnMouse.addEventListener('click',   () => startMode('mouse'));
+btnFace.addEventListener('click',    () => startMode('face'));
+btnWebgaze.addEventListener('click', () => startMode('gaze'));
 
 async function startMode(m, videoUrl) {
   mode = m === 'face-demo' ? 'face' : m;
@@ -67,6 +71,21 @@ async function startMode(m, videoUrl) {
     elMode.textContent = 'Mouse';
     meshToggleRow.style.display = 'none';
     mouse.start();
+  } else if (m === 'gaze') {
+    meshToggleRow.style.display = 'none';
+    elMode.textContent = 'Loading...';
+    try {
+      await gaze.load();
+      elMode.textContent = 'Calibrating...';
+      await gaze.start();
+      await gaze.calibrate(document.body);
+      elMode.textContent = 'Gaze';
+    } catch (e) {
+      console.error('Gaze init failed:', e);
+      mouse.start();
+      mode = 'mouse';
+      elMode.textContent = 'Mouse (fallback)';
+    }
   } else {
     meshToggleRow.style.display = '';
     meshCanvas.classList.add('visible');
@@ -109,7 +128,7 @@ function renderLoop() {
     elFps.textContent = fps;
   }
 
-  const count = mode === 'face' ? face.pointCount : mouse.pointCount;
+  const count = mode === 'face' ? face.pointCount : mode === 'gaze' ? gaze.pointCount : mouse.pointCount;
   elPoints.textContent = count.toLocaleString();
 
   if (timelapseActive) {
@@ -140,6 +159,7 @@ btnClear.addEventListener('click', () => {
   heatmap.clear();
   mouse.reset();
   face.reset();
+  gaze.reset();
   elPoints.textContent = '0';
 });
 
@@ -207,9 +227,11 @@ function closeTimelapse() {
 btnBack.addEventListener('click', () => {
   mouse.stop();
   face.stop();
+  gaze.stop();
   heatmap.clear();
   mouse.reset();
   face.reset();
+  gaze.reset();
   closeTimelapse();
   paused = false;
   mode = null;

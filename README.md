@@ -10,6 +10,10 @@ MediaPipe FaceLandmarker (478 landmarks) to estimate gaze direction from iris po
 
 ![Face Tracking Demo](assets/demo-face.gif)
 
+### Gaze Tracking (WebGazer)
+
+WebGazer.js-based eye tracking with 5-point click calibration. Uses 1€ Filter for adaptive smoothing and outlier rejection. Implicit learning from every click improves accuracy over time.
+
 ### Mouse Tracking + Heatmap
 
 Records mouse movement and visualizes attention patterns as a heatmap. Same heatmap engine as face tracking.
@@ -27,6 +31,7 @@ MediaPipe PoseLandmarker with **multi-person tracking** (up to 5 people). Each p
 ## Tech Stack
 
 - **MediaPipe Tasks Vision** `@0.10.3` (FaceLandmarker / PoseLandmarker)
+- **WebGazer.js** -- browser-based eye tracking via webcam
 - Vanilla JS / CSS -- no frameworks, no build step
 - Canvas 2D heatmap with gaussian blur + color palette
 - Web Audio API for alert sounds
@@ -43,6 +48,7 @@ python3 -m http.server 8080
 Then open `http://localhost:8080` in a browser.
 
 - **Face Tracking**: requires webcam permission (or use demo video)
+- **Gaze Tracking**: requires webcam, includes 5-point calibration
 - **Mouse Tracking**: works immediately
 - **Child Monitor**: use Camera (webcam) or Demo (sample video)
 
@@ -55,6 +61,7 @@ Then open `http://localhost:8080` in a browser.
 ├── js/
 │   ├── app.js            # Main app (face/mouse mode)
 │   ├── face.js           # FaceLandmarker + gaze estimation
+│   ├── gaze.js           # WebGazer eye tracking + calibration
 │   ├── mouse.js          # Mouse tracker
 │   ├── heatmap.js        # Canvas heatmap engine
 │   ├── pose.js           # PoseLandmarker + anomaly detection
