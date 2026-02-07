@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Face Tracker — Test Page</title>
+  <title>Tracker — Test Page</title>
   <style>
     :root { --bg: #0d1117; --surface: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --green: #3fb950; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -38,37 +38,77 @@
     }
     .file-label { color: var(--muted); font-size: 0.85rem; }
     input[type="file"] { display: none; }
+    .mode-tabs { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .mode-tab {
+      padding: 0.5rem 1.2rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--muted); transition: all 0.15s;
+    }
+    .mode-tab.active { background: rgba(88,166,255,0.15); border-color: var(--accent); color: var(--accent); }
+    .mode-tab:hover { border-color: var(--accent); }
+    .mode-section { display: none; }
+    .mode-section.active { display: block; }
   </style>
 </head>
 <body>
-  <h1>Face Tracker Test</h1>
-  <p class="sub">Webcamで一度録画 → 動画を使って繰り返しテスト。録画なしで動画ファイルも読み込めます。</p>
+  <h1>Tracker Test</h1>
+  <p class="sub">Face Tracking と Gaze Tracking (WebGazer) のテストページ</p>
 
-  <div class="row">
-    <button id="btn-record" class="primary">Record 5s</button>
-    <button id="btn-test" disabled>Test with Video</button>
-    <button id="btn-stop-test" disabled>Stop</button>
-    <button id="btn-load" onclick="document.getElementById('file-input').click()">Load .webm</button>
-    <input type="file" id="file-input" accept="video/*">
-    <button id="btn-download" disabled>Download .webm</button>
-    <span id="status" class="status">Ready</span>
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="face">Face Tracking</button>
+    <button class="mode-tab" data-mode="gaze">Gaze Tracking</button>
   </div>
 
-  <div class="panels">
-    <div class="panel">
-      <h3>Video Source</h3>
-      <video id="preview" muted playsinline></video>
+  <!-- Face Tracking Section -->
+  <div id="section-face" class="mode-section active">
+    <div class="row">
+      <button id="btn-record" class="primary">Record 5s</button>
+      <button id="btn-test" disabled>Test with Video</button>
+      <button id="btn-stop-test" disabled>Stop</button>
+      <button id="btn-load" onclick="document.getElementById('file-input').click()">Load .webm</button>
+      <input type="file" id="file-input" accept="video/*">
+      <button id="btn-download" disabled>Download .webm</button>
+      <span id="status" class="status">Ready</span>
     </div>
-    <div class="panel">
-      <h3>Face Mesh</h3>
-      <canvas id="mesh-canvas" width="640" height="480"></canvas>
+
+    <div class="panels">
+      <div class="panel">
+        <h3>Video Source</h3>
+        <video id="preview" muted playsinline></video>
+      </div>
+      <div class="panel">
+        <h3>Face Mesh</h3>
+        <canvas id="mesh-canvas" width="640" height="480"></canvas>
+      </div>
     </div>
   </div>
 
-  <div id="log">Face Tracker Test Log\n</div>
+  <!-- Gaze Tracking Section -->
+  <div id="section-gaze" class="mode-section">
+    <div class="row">
+      <button id="btn-gaze-start" class="primary">Start WebGazer</button>
+      <button id="btn-gaze-calibrate" disabled>Calibrate</button>
+      <button id="btn-gaze-stop" disabled>Stop</button>
+      <span id="gaze-status" class="status">Ready</span>
+    </div>
+
+    <div class="panels">
+      <div class="panel">
+        <h3>Gaze Info</h3>
+        <div style="width:320px;padding:0.5rem;font-size:0.85rem;color:var(--muted);line-height:1.8;">
+          <div>Points: <span id="gaze-points" style="color:var(--text);font-weight:600;">0</span></div>
+          <div>Position: <span id="gaze-pos" style="color:var(--text);font-weight:600;">—</span></div>
+          <div>Status: <span id="gaze-state" style="color:var(--text);font-weight:600;">idle</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="log">Tracker Test Log\n</div>
   <div id="gaze-dot" class="gaze-dot"></div>
 
   <script type="module">
+    import { GazeTracker } from './js/gaze.js';
+
     // ── Log helper ──
     const logEl = document.getElementById('log');
     function log(msg) {
@@ -76,6 +116,18 @@
       logEl.textContent += `[${ts}] ${msg}\n`;
       logEl.scrollTop = logEl.scrollHeight;
     }
+
+    // ── Mode tabs ──
+    const modeTabs = document.querySelectorAll('.mode-tab');
+    const modeSections = document.querySelectorAll('.mode-section');
+    modeTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const mode = tab.dataset.mode;
+        modeTabs.forEach(t => t.classList.toggle('active', t === tab));
+        modeSections.forEach(s => s.classList.toggle('active', s.id === `section-${mode}`));
+        log(`Switched to ${mode} mode`);
+      });
+    });
 
     // ── DOM refs ──
     const btnRecord = document.getElementById('btn-record');
@@ -362,6 +414,79 @@
       ctx.fillStyle = 'rgba(88,166,255,0.15)';
       for (let i=0; i<Math.min(lm.length,468); i++) { const p=lm[i]; ctx.beginPath(); ctx.arc(p.x*w,p.y*h,1,0,Math.PI*2); ctx.fill(); }
     }
+
+    // ═══════════════════════════════════
+    // ── Gaze Tracking (WebGazer) Test ──
+    // ═══════════════════════════════════
+    const btnGazeStart = document.getElementById('btn-gaze-start');
+    const btnGazeCalibrate = document.getElementById('btn-gaze-calibrate');
+    const btnGazeStop = document.getElementById('btn-gaze-stop');
+    const gazeStatusEl = document.getElementById('gaze-status');
+    const gazePointsEl = document.getElementById('gaze-points');
+    const gazePosEl = document.getElementById('gaze-pos');
+    const gazeStateEl = document.getElementById('gaze-state');
+
+    let gazeAnimId = null;
+    const gazeTracker = new GazeTracker((x, y) => {
+      gazeDot.style.display = 'block';
+      gazeDot.style.left = x + 'px';
+      gazeDot.style.top = y + 'px';
+      gazePosEl.textContent = `(${Math.round(x)}, ${Math.round(y)})`;
+    });
+
+    btnGazeStart.addEventListener('click', async () => {
+      btnGazeStart.disabled = true;
+      gazeStatusEl.textContent = 'Loading WebGazer...';
+      gazeStatusEl.className = 'status';
+      log('[Gaze] Loading WebGazer.js...');
+
+      try {
+        await gazeTracker.load();
+        log('[Gaze] WebGazer loaded. Starting...');
+        gazeStatusEl.textContent = 'Starting...';
+        await gazeTracker.start();
+        log('[Gaze] Tracking started');
+        gazeStatusEl.textContent = 'Tracking (uncalibrated)';
+        gazeStatusEl.className = 'status ok';
+        btnGazeCalibrate.disabled = false;
+        btnGazeStop.disabled = false;
+
+        // Update loop
+        gazeAnimId = setInterval(() => {
+          gazePointsEl.textContent = gazeTracker.pointCount;
+          gazeStateEl.textContent = gazeTracker.status;
+        }, 200);
+      } catch (e) {
+        log('[Gaze] Error: ' + e.message);
+        gazeStatusEl.textContent = 'Error: ' + e.message;
+        gazeStatusEl.className = 'status error';
+        btnGazeStart.disabled = false;
+      }
+    });
+
+    btnGazeCalibrate.addEventListener('click', async () => {
+      log('[Gaze] Starting calibration...');
+      gazeStatusEl.textContent = 'Calibrating...';
+      btnGazeCalibrate.disabled = true;
+      await gazeTracker.calibrate(document.body);
+      log('[Gaze] Calibration complete');
+      gazeStatusEl.textContent = 'Tracking (calibrated)';
+      gazeStatusEl.className = 'status ok';
+      btnGazeCalibrate.disabled = false;
+    });
+
+    btnGazeStop.addEventListener('click', () => {
+      gazeTracker.stop();
+      if (gazeAnimId) { clearInterval(gazeAnimId); gazeAnimId = null; }
+      gazeDot.style.display = 'none';
+      btnGazeStart.disabled = false;
+      btnGazeCalibrate.disabled = true;
+      btnGazeStop.disabled = true;
+      gazeStatusEl.textContent = 'Stopped';
+      gazeStatusEl.className = 'status';
+      gazeStateEl.textContent = 'idle';
+      log('[Gaze] Stopped');
+    });
   </script>
 </body>
 </html>

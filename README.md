@@ -14,6 +14,8 @@ MediaPipe FaceLandmarker (478 landmarks) to estimate gaze direction from iris po
 
 WebGazer.js-based eye tracking with 5-point click calibration. Uses 1€ Filter for adaptive smoothing and outlier rejection. Implicit learning from every click improves accuracy over time.
 
+![Gaze Tracking Demo](assets/demo-gaze.gif)
+
 ### Mouse Tracking + Heatmap
 
 Records mouse movement and visualizes attention patterns as a heatmap. Same heatmap engine as face tracking.
