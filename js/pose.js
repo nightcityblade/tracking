@@ -41,11 +41,11 @@ const SKELETON = [
 
 /* ── Per-person colors (skeleton line, joint, hip center) ── */
 const PERSON_COLORS = [
-  { line: 'rgba(63, 185, 80, 0.8)',  joint: 'rgba(88, 166, 255, 0.9)',  hip: 'rgba(248, 129, 102, 0.9)', label: '#3fb950' },
-  { line: 'rgba(210, 168, 255, 0.8)', joint: 'rgba(255, 166, 87, 0.9)',  hip: 'rgba(255, 100, 150, 0.9)', label: '#d2a8ff' },
-  { line: 'rgba(255, 213, 79, 0.8)',  joint: 'rgba(255, 138, 101, 0.9)', hip: 'rgba(129, 212, 250, 0.9)', label: '#ffd54f' },
-  { line: 'rgba(77, 208, 225, 0.8)',  joint: 'rgba(186, 104, 200, 0.9)', hip: 'rgba(255, 183, 77, 0.9)',  label: '#4dd0e1' },
-  { line: 'rgba(255, 138, 128, 0.8)', joint: 'rgba(129, 199, 132, 0.9)', hip: 'rgba(144, 164, 174, 0.9)', label: '#ff8a80' },
+  { line: '#3fb950', joint: '#58a6ff', hip: '#f87166', label: '#3fb950' },
+  { line: '#d2a8ff', joint: '#ffa657', hip: '#ff6496', label: '#d2a8ff' },
+  { line: '#ffd54f', joint: '#ff8a65', hip: '#81d4fa', label: '#ffd54f' },
+  { line: '#4dd0e1', joint: '#ba68c8', hip: '#ffb74d', label: '#4dd0e1' },
+  { line: '#ff8a80', joint: '#81c784', hip: '#90a4ae', label: '#ff8a80' },
 ];
 
 export class PoseMonitor {
@@ -356,41 +356,81 @@ export class PoseMonitor {
   drawSkeleton(ctx, lm, w, h, personIdx = 0) {
     const colors = PERSON_COLORS[personIdx % PERSON_COLORS.length];
 
-    // Connections
-    ctx.strokeStyle = colors.line;
-    ctx.lineWidth = 3;
+    // Filter out landmarks with clearly invalid positions (outside frame)
+    const valid = (p) => p.x > 0.01 && p.x < 0.99 && p.y > 0.01 && p.y < 0.99;
+
+    // Dark outline pass (for contrast against bright backgrounds)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
     for (const [a, b] of SKELETON) {
       const pa = lm[a], pb = lm[b];
-      if ((pa.visibility || 0) < 0.3 || (pb.visibility || 0) < 0.3) continue;
+      if (!valid(pa) || !valid(pb)) continue;
       ctx.beginPath();
       ctx.moveTo(pa.x * w, pa.y * h);
       ctx.lineTo(pb.x * w, pb.y * h);
       ctx.stroke();
     }
+    ctx.restore();
 
-    // Joints
-    ctx.fillStyle = colors.joint;
-    for (let i = 0; i < 33; i++) {
-      const p = lm[i];
-      if ((p.visibility || 0) < 0.3) continue;
+    // Colored line pass with glow
+    ctx.save();
+    ctx.shadowColor = colors.line;
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    for (const [a, b] of SKELETON) {
+      const pa = lm[a], pb = lm[b];
+      if (!valid(pa) || !valid(pb)) continue;
       ctx.beginPath();
-      ctx.arc(p.x * w, p.y * h, 5, 0, Math.PI * 2);
+      ctx.moveTo(pa.x * w, pa.y * h);
+      ctx.lineTo(pb.x * w, pb.y * h);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Joints with dark outline
+    const MAJOR_JOINTS = [
+      LM.NOSE, LM.L_SHOULDER, LM.R_SHOULDER,
+      LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST,
+      LM.L_HIP, LM.R_HIP,
+      LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE,
+    ];
+    for (const i of MAJOR_JOINTS) {
+      const p = lm[i];
+      if (!valid(p)) continue;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = colors.joint;
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, 6, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Hip center (for zone tracking)
     const hipX = (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2;
     const hipY = (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.beginPath();
+    ctx.arc(hipX * w, hipY * h, 11, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = colors.hip;
     ctx.beginPath();
-    ctx.arc(hipX * w, hipY * h, 8, 0, Math.PI * 2);
+    ctx.arc(hipX * w, hipY * h, 9, 0, Math.PI * 2);
     ctx.fill();
 
     // Person label
     if (this.numPeople > 1) {
-      ctx.font = 'bold 14px sans-serif';
+      ctx.font = 'bold 16px sans-serif';
       ctx.fillStyle = colors.label;
-      ctx.fillText(`P${personIdx + 1}`, hipX * w + 12, hipY * h - 4);
+      ctx.strokeStyle = '#0d1117';
+      ctx.lineWidth = 3;
+      ctx.strokeText(`P${personIdx + 1}`, hipX * w + 14, hipY * h - 6);
+      ctx.fillText(`P${personIdx + 1}`, hipX * w + 14, hipY * h - 6);
     }
   }
 
