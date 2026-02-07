@@ -2,8 +2,6 @@
 
 Real-time tracking & visualization tools running entirely in the browser.
 
-![Landing](assets/screenshot-landing.png)
-
 ## Features
 
 ### Face Tracking + Gaze Heatmap
@@ -14,9 +12,7 @@ MediaPipe FaceLandmarker (478 landmarks) to estimate gaze direction from iris po
 
 ### Mouse Tracking + Heatmap
 
-Records mouse movement and visualizes attention patterns as a heatmap.
-
-![Mouse Tracking](assets/screenshot-mouse.png)
+Records mouse movement and visualizes attention patterns as a heatmap. Same heatmap engine as face tracking.
 
 ### Child Safety Monitor (Multi-Person)
 
