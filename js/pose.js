@@ -315,7 +315,7 @@ export class PoseMonitor {
     }
 
     // Filter out low-confidence poses (average visibility < 0.5)
-    const allLandmarks = results.landmarks.filter(lm => this._avgVisibility(lm) > 0.5);
+    const allLandmarks = results.landmarks.filter(lm => this._avgVisibility(lm) > 0.6);
     this.numPeople = allLandmarks.length;
 
     if (allLandmarks.length === 0) {

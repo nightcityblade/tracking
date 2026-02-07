@@ -181,7 +181,7 @@ def main():
             good_poses = []
             for lm in result.pose_landmarks:
                 avg_vis = sum(p.visibility for p in lm) / len(lm)
-                if avg_vis > 0.5:
+                if avg_vis > 0.6:
                     good_poses.append(lm)
 
             # Draw skeletons
