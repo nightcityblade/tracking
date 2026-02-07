@@ -100,6 +100,30 @@ export class FaceTracker {
     this._processFrame();
   }
 
+  /** Start with a video URL instead of camera */
+  async startWithVideo(videoUrl) {
+    if (!this._ready) await this.load();
+    this._active = true;
+    this.pointCount = 0;
+    this.status = 'tracking';
+
+    this._filterX = new OneEuroFilter(30, 1.5, 0.004, 1.0);
+    this._filterY = new OneEuroFilter(30, 1.5, 0.004, 1.0);
+
+    this._video = document.createElement('video');
+    this._video.setAttribute('playsinline', '');
+    this._video.muted = true;
+    this._video.loop = true;
+    this._video.style.display = 'none';
+    document.body.appendChild(this._video);
+
+    this._video.src = videoUrl;
+    await this._video.play();
+
+    this._lastTimestamp = -1;
+    this._processFrame();
+  }
+
   _processFrame() {
     if (!this._active) return;
 

@@ -55,8 +55,8 @@ const face    = new FaceTracker(
 btnMouse.addEventListener('click', () => startMode('mouse'));
 btnFace.addEventListener('click',  () => startMode('face'));
 
-async function startMode(m) {
-  mode = m;
+async function startMode(m, videoUrl) {
+  mode = m === 'face-demo' ? 'face' : m;
   landing.classList.add('hidden');
   controls.classList.add('visible');
   demoContent.classList.add('visible');
@@ -73,12 +73,17 @@ async function startMode(m) {
     elMode.textContent = 'Loading...';
     try {
       await face.load();
-      elMode.textContent = 'Camera...';
-      await face.start();
-      elMode.textContent = 'Face';
+      if (videoUrl) {
+        elMode.textContent = 'Demo...';
+        await face.startWithVideo(videoUrl);
+        elMode.textContent = 'Face (Demo)';
+      } else {
+        elMode.textContent = 'Camera...';
+        await face.start();
+        elMode.textContent = 'Face';
+      }
     } catch (e) {
       console.error('Face init failed:', e);
-      // Fallback to mouse
       mouse.start();
       mode = 'mouse';
       elMode.textContent = 'Mouse (fallback)';
@@ -89,6 +94,9 @@ async function startMode(m) {
 
   requestAnimationFrame(renderLoop);
 }
+
+// Expose for programmatic demo triggering
+window._startFaceDemo = (url) => startMode('face-demo', url);
 
 /* ── Render loop ── */
 function renderLoop() {

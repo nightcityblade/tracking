@@ -7,14 +7,19 @@ Real-time tracking & visualization tools running entirely in the browser.
 ## Features
 
 ### Face Tracking + Gaze Heatmap
+
 MediaPipe FaceLandmarker (478 landmarks) to estimate gaze direction from iris position and head pose. Gaze points are rendered as a real-time heatmap overlay with timelapse playback.
 
+![Face Tracking Demo](assets/demo-face.gif)
+
 ### Mouse Tracking + Heatmap
+
 Records mouse movement and visualizes attention patterns as a heatmap.
 
 ![Mouse Tracking](assets/screenshot-mouse.png)
 
 ### Child Safety Monitor (Multi-Person)
+
 MediaPipe PoseLandmarker with **multi-person tracking** (up to 5 people). Each person gets a distinct color skeleton overlay. Includes anomaly detection:
 
 - **Fall Detection** -- body height collapse or nose below knees
@@ -41,7 +46,7 @@ python3 -m http.server 8080
 
 Then open `http://localhost:8080` in a browser.
 
-- **Face Tracking**: requires webcam permission
+- **Face Tracking**: requires webcam permission (or use demo video)
 - **Mouse Tracking**: works immediately
 - **Child Monitor**: use Camera (webcam) or Demo (sample video)
 
@@ -59,7 +64,8 @@ Then open `http://localhost:8080` in a browser.
 │   ├── pose.js           # PoseLandmarker + anomaly detection
 │   └── monitor-app.js    # Monitor UI controller
 ├── assets/
-│   └── sample-child.mp4  # Demo video
+│   ├── sample-child.mp4  # Pose demo video
+│   └── sample-face.mp4   # Face demo video
 └── test.html             # Face tracking test page
 ```
 
