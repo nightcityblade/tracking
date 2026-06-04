@@ -5,6 +5,7 @@
  * - 1€ Filter smoothing
  */
 import { OneEuroFilter } from './filters.js';
+import { LinearGazeModel } from './calibration.js';
 
 let FaceLandmarkerCls, FilesetResolverCls;
 
@@ -40,6 +41,11 @@ export class FaceTracker {
     // Last processed video frame time — avoids re-running inference on a frame
     // we already analysed (camera ~30fps vs rAF up to 60fps).
     this._lastVideoTime = -1;
+
+    // Per-user gaze calibration (overrides the heuristic once fitted).
+    this._model = new LinearGazeModel();
+    this._calibrating = false;
+    this._lastFeatures = null;
   }
 
   async load() {
@@ -202,8 +208,13 @@ export class FaceTracker {
     const landmarks = results.faceLandmarks[0];
     this._drawMesh(ctx, landmarks, cw, ch);
 
-    const gaze = this._estimateGaze(landmarks);
-    if (!gaze) return;
+    const feat = this._extractFeatures(landmarks);
+    this._lastFeatures = feat; // exposed for calibration sampling
+
+    // While calibrating we only collect samples, no heatmap points.
+    if (this._calibrating || !feat) return;
+
+    const gaze = this._mapToScreen(feat);
 
     const now = performance.now() / 1000;
     const fx = this._filterX.filter(gaze.x, now);
@@ -213,7 +224,11 @@ export class FaceTracker {
     this._onGaze(fx, fy);
   }
 
-  _estimateGaze(lm) {
+  /**
+   * Extract gaze features from landmarks.
+   * @returns {{irisX, irisY, headYaw, headPitch}|null} null on blink/missing iris.
+   */
+  _extractFeatures(lm) {
     const leftIris  = lm[468];
     const rightIris = lm[473];
     if (!leftIris || !rightIris) return null;
@@ -257,21 +272,101 @@ export class FaceTracker {
     const faceH = chin.y - forehead.y;
     const headPitch = faceH > 0 ? ((nose.y - forehead.y) / faceH - 0.62) * 2 : 0;
 
+    return { irisX, irisY, headYaw, headPitch };
+  }
+
+  /** Map features to a clamped on-screen point (px). */
+  _mapToScreen(feat) {
     const sw = window.innerWidth;
     const sh = window.innerHeight;
+    const clamp = (v, max) => (v < 0 ? 0 : v > max ? max : v);
 
+    // Calibrated: use the per-user linear model (predicts normalized 0..1).
+    if (this._model.calibrated) {
+      const p = this._model.predict([feat.irisX, feat.irisY, feat.headYaw, feat.headPitch]);
+      return { x: clamp(p.x * sw, sw), y: clamp(p.y * sh, sh) };
+    }
+
+    // Uncalibrated fallback: hand-tuned heuristic.
     const gazeX = sw / 2
-      + (-irisX) * this._gazeScaleX * sw / 2
-      + (-headYaw) * this._headScaleX * sw / 2;
-
+      + (-feat.irisX) * this._gazeScaleX * sw / 2
+      + (-feat.headYaw) * this._headScaleX * sw / 2;
     const gazeY = sh / 2
-      + irisY * this._gazeScaleY * sh / 2
-      + headPitch * this._headScaleY * sh / 2;
+      + feat.irisY * this._gazeScaleY * sh / 2
+      + feat.headPitch * this._headScaleY * sh / 2;
 
-    return {
-      x: Math.max(0, Math.min(sw, gazeX)),
-      y: Math.max(0, Math.min(sh, gazeY)),
-    };
+    return { x: clamp(gazeX, sw), y: clamp(gazeY, sh) };
+  }
+
+  /**
+   * Per-user calibration: show a grid of dots, collect feature samples while
+   * the user looks at each, then fit the linear model. Falls back silently to
+   * the heuristic if too few samples are gathered.
+   * @param {HTMLElement} container
+   * @returns {Promise<boolean>} whether calibration succeeded
+   */
+  calibrate(container) {
+    const positions = [
+      [15, 15], [50, 15], [85, 15],
+      [15, 50], [50, 50], [85, 50],
+      [15, 85], [50, 85], [85, 85],
+    ];
+    const SETTLE_MS = 500;   // let the eyes land on the dot
+    const COLLECT_MS = 800;  // sampling window per dot
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    return (async () => {
+      this._calibrating = true;
+      this._model.reset();
+      this.status = 'calibrating';
+
+      const overlay = document.createElement('div');
+      overlay.className = 'calibration-overlay';
+      overlay.innerHTML = `
+        <div class="calibration-title">Calibration</div>
+        <div class="calibration-desc">
+          Keep your head still and <strong>follow the dot with your eyes</strong>.<br>
+          <span class="calibration-hint">9 points, a moment each.</span>
+        </div>
+        <div class="calibration-progress">
+          <span class="calibration-current">1</span> / <span class="calibration-total">${positions.length}</span>
+        </div>`;
+      container.appendChild(overlay);
+      const elCurrent = overlay.querySelector('.calibration-current');
+
+      const samples = [];
+      for (let i = 0; i < positions.length; i++) {
+        const [xp, yp] = positions[i];
+        elCurrent.textContent = i + 1;
+
+        const dot = document.createElement('div');
+        dot.className = 'calibration-dot';
+        dot.style.left = xp + '%';
+        dot.style.top = yp + '%';
+        overlay.appendChild(dot);
+
+        await sleep(SETTLE_MS);
+        dot.classList.add('clicked'); // reuse pulse animation as "recording"
+
+        const tx = xp / 100, ty = yp / 100;
+        const end = performance.now() + COLLECT_MS;
+        while (performance.now() < end) {
+          const f = this._lastFeatures;
+          if (f) samples.push({ f: [f.irisX, f.irisY, f.headYaw, f.headPitch], x: tx, y: ty });
+          await sleep(40);
+        }
+        dot.remove();
+      }
+
+      const ok = this._model.fit(samples, 1e-3);
+      overlay.classList.add('done');
+      await sleep(400);
+      overlay.remove();
+
+      this._calibrating = false;
+      this.status = 'tracking';
+      return ok;
+    })();
   }
 
   _drawMesh(ctx, landmarks, w, h) {

@@ -7,6 +7,7 @@ import { GazeTracker } from './gaze.js';
 const landing     = document.getElementById('landing');
 const btnMouse    = document.getElementById('btn-mouse');
 const btnFace     = document.getElementById('btn-face');
+const btnFaceCal  = document.getElementById('btn-face-cal');
 const btnWebgaze  = document.getElementById('btn-webgaze');
 const controls    = document.getElementById('controls');
 const demoContent = document.getElementById('demo-content');
@@ -57,9 +58,10 @@ const gaze    = new GazeTracker((x, y) => { if (!paused) heatmap.addPoint(x, y);
 /* ── Start modes ── */
 btnMouse.addEventListener('click',   () => startMode('mouse'));
 btnFace.addEventListener('click',    () => startMode('face'));
+if (btnFaceCal) btnFaceCal.addEventListener('click', () => startMode('face', null, { calibrate: true }));
 btnWebgaze.addEventListener('click', () => startMode('gaze'));
 
-async function startMode(m, videoUrl) {
+async function startMode(m, videoUrl, opts = {}) {
   mode = m === 'face-demo' ? 'face' : m;
   landing.classList.add('hidden');
   controls.classList.add('visible');
@@ -99,7 +101,13 @@ async function startMode(m, videoUrl) {
       } else {
         elMode.textContent = 'Camera...';
         await face.start();
-        elMode.textContent = 'Face';
+        if (opts.calibrate) {
+          elMode.textContent = 'Calibrating...';
+          const ok = await face.calibrate(document.body);
+          elMode.textContent = ok ? 'Face (Calibrated)' : 'Face';
+        } else {
+          elMode.textContent = 'Face';
+        }
       }
     } catch (e) {
       console.error('Face init failed:', e);

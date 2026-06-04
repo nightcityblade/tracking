@@ -71,9 +71,10 @@
     <div class="card-grid">
       <div class="mode-card">
         <h3>Face Gaze Heatmap</h3>
-        <p>Approximate gaze direction from face landmarks &amp; iris position.</p>
+        <p>Approximate gaze direction from face landmarks &amp; iris position. Calibrate for better accuracy.</p>
         <div class="card-actions">
           <button class="btn btn-gaze" onclick="window._startFaceDemo &amp;&amp; window._startFaceDemo('assets/sample-face.mp4')">Try sample</button>
+          <button id="btn-face-cal" class="btn btn-webgaze">Calibrate</button>
           <button id="btn-face" class="btn">Use webcam</button>
         </div>
       </div>

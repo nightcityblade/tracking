@@ -26,7 +26,7 @@ It's intentionally written as **readable vanilla JS** so you can copy a piece (t
 
 | Mode | What it does | Best for |
 |---|---|---|
-| **Face Gaze Heatmap** | Estimates gaze direction from MediaPipe FaceLandmarker (478 landmarks) iris position + head pose | quick, no-calibration demos |
+| **Face Gaze Heatmap** | Estimates gaze direction from MediaPipe FaceLandmarker (478 landmarks) iris position + head pose, with optional per-user 9-point calibration | quick demos → calibrate for accuracy |
 | **Calibrated Gaze Tracking** | WebGazer.js + 5-point click calibration + 1€ Filter smoothing | more interactive gaze experiments |
 | **Mouse Heatmap** | Records mouse movement and renders attention heatmaps | UX prototype analysis |
 | **Multi-person Pose Monitor** *(bonus)* | PoseLandmarker skeletons, stable IDs, safe-zones, inactivity/fall heuristics | browser CV demo / safety-zone prototype |
