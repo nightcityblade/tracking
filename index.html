@@ -1,10 +1,58 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tracking — リアルタイムトラッキング &amp; 可視化</title>
+  <title>Browser Attention Lab — Gaze &amp; Mouse Heatmaps</title>
+  <meta name="description" content="Browser-only gaze and mouse heatmaps for privacy-friendly UX prototypes. MediaPipe + WebGazer, vanilla JS, no backend.">
+
+  <!-- Open Graph / Twitter -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Browser Attention Lab">
+  <meta property="og:description" content="Browser-only gaze and mouse heatmaps for privacy-friendly UX prototypes. MediaPipe + WebGazer, vanilla JS, no backend.">
+  <meta property="og:image" content="https://rsasaki0109.github.io/tracking/assets/og.png">
+  <meta property="og:url" content="https://rsasaki0109.github.io/tracking/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Browser Attention Lab">
+  <meta name="twitter:description" content="Browser-only gaze and mouse heatmaps for privacy-friendly UX prototypes.">
+  <meta name="twitter:image" content="https://rsasaki0109.github.io/tracking/assets/og.png">
+
   <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* ── Landing cards ── */
+    .hero-tag {
+      font-size: 0.8rem; font-weight: 600; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 0.6rem;
+    }
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(220px, 280px));
+      gap: 1rem; margin-bottom: 1.6rem;
+    }
+    @media (max-width: 620px) { .card-grid { grid-template-columns: 1fr; } }
+    .mode-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 1.1rem 1.2rem; text-align: left;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .mode-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .mode-card h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.3rem; }
+    .mode-card .badge {
+      font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em;
+      padding: 0.1rem 0.5rem; border-radius: 999px; vertical-align: middle;
+      margin-left: 0.4rem; background: rgba(247,129,102,0.15); color: var(--accent4);
+    }
+    .mode-card p {
+      font-size: 0.85rem; color: var(--text-muted);
+      margin-bottom: 0.9rem; line-height: 1.45; min-height: 2.4em;
+    }
+    .card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .landing .foot {
+      font-size: 0.85rem; color: var(--text-muted);
+    }
+    .landing .foot a { color: var(--accent); text-decoration: none; }
+    .landing .foot a:hover { text-decoration: underline; }
+  </style>
 </head>
 <body>
 
@@ -16,14 +64,49 @@
 
   <!-- Landing screen -->
   <section id="landing" class="landing">
-    <h1>Tracking</h1>
-    <p class="sub">リアルタイムトラッキング &amp; 可視化ツール</p>
-    <div class="mode-buttons">
-      <button id="btn-face" class="btn btn-gaze">Face Tracking</button>
-      <button id="btn-webgaze" class="btn btn-webgaze">Gaze Tracking</button>
-      <button id="btn-mouse" class="btn btn-primary">Mouse Tracking</button>
-      <a href="monitor.html" class="btn btn-monitor">Child Monitor</a>
+    <div class="hero-tag">Privacy-first · runs in your browser</div>
+    <h1>Browser Attention Lab</h1>
+    <p class="sub">Gaze &amp; mouse heatmaps that run entirely in your browser. No backend, no build, vanilla JS.</p>
+
+    <div class="card-grid">
+      <div class="mode-card">
+        <h3>Face Gaze Heatmap</h3>
+        <p>Approximate gaze direction from face landmarks &amp; iris position.</p>
+        <div class="card-actions">
+          <button class="btn btn-gaze" onclick="window._startFaceDemo &amp;&amp; window._startFaceDemo('assets/sample-face.mp4')">Try sample</button>
+          <button id="btn-face" class="btn">Use webcam</button>
+        </div>
+      </div>
+
+      <div class="mode-card">
+        <h3>Calibrated Gaze Tracking</h3>
+        <p>5-point calibration with WebGazer.js and 1€ Filter smoothing.</p>
+        <div class="card-actions">
+          <button id="btn-webgaze" class="btn btn-webgaze">Start calibration</button>
+        </div>
+      </div>
+
+      <div class="mode-card">
+        <h3>Mouse Heatmap</h3>
+        <p>Record cursor movement and visualize attention. No permission needed.</p>
+        <div class="card-actions">
+          <button id="btn-mouse" class="btn btn-primary">Try instantly</button>
+        </div>
+      </div>
+
+      <div class="mode-card">
+        <h3>Pose Zone Demo<span class="badge">BONUS</span></h3>
+        <p>Multi-person pose skeletons, stable IDs, zone &amp; inactivity alerts.</p>
+        <div class="card-actions">
+          <a href="monitor.html" class="btn btn-monitor">Open demo</a>
+        </div>
+      </div>
     </div>
+
+    <p class="foot">
+      Approximate, not a replacement for dedicated eye-tracking hardware ·
+      <a href="https://github.com/rsasaki0109/tracking" target="_blank" rel="noopener">View source on GitHub</a>
+    </p>
   </section>
 
   <!-- Background demo content -->

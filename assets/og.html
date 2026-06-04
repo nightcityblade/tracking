@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:1200px; height:630px; overflow:hidden; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(circle at 30% 30%, #16203a 0%, #0d1117 60%);
+    color: #e6edf3;
+    position: relative;
+  }
+  /* heatmap-like blobs */
+  .blob { position:absolute; border-radius:50%; filter: blur(40px); opacity:0.55; }
+  .b1 { width:340px; height:340px; left:-60px;  top:-40px;  background:#f85149; }
+  .b2 { width:300px; height:300px; right:80px;  top:-60px;  background:#fb8500; }
+  .b3 { width:380px; height:380px; right:-80px; bottom:-90px; background:#3fb950; }
+  .b4 { width:260px; height:260px; left:120px;  bottom:-80px; background:#58a6ff; }
+  .wrap {
+    position:relative; z-index:2;
+    height:100%; display:flex; flex-direction:column;
+    justify-content:center; padding:0 90px;
+  }
+  .eyebrow {
+    font-size:26px; font-weight:600; letter-spacing:3px;
+    text-transform:uppercase; color:#58a6ff; margin-bottom:18px;
+  }
+  h1 { font-size:96px; font-weight:800; line-height:1.02; letter-spacing:-2px; }
+  h1 .accent { color:#3fb950; }
+  .sub { font-size:42px; font-weight:600; color:#c9d1d9; margin-top:22px; }
+  .tags { margin-top:40px; display:flex; gap:16px; flex-wrap:wrap; }
+  .tag {
+    font-size:26px; font-weight:600; color:#8b949e;
+    border:2px solid #30363d; border-radius:999px; padding:10px 26px;
+    background:rgba(22,27,34,0.6);
+  }
+</style>
+</head>
+<body>
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <div class="blob b4"></div>
+  <div class="wrap">
+    <div class="eyebrow">Privacy-first · runs in your browser</div>
+    <h1>Browser <span class="accent">Attention</span> Lab</h1>
+    <div class="sub">Gaze &amp; Mouse Heatmaps</div>
+    <div class="tags">
+      <span class="tag">No backend</span>
+      <span class="tag">No build step</span>
+      <span class="tag">Vanilla JS</span>
+      <span class="tag">MediaPipe + WebGazer</span>
+    </div>
+  </div>
+</body>
+</html>
