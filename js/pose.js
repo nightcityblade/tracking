@@ -73,6 +73,7 @@ export class PoseMonitor {
     this._poseLandmarker = null;
     this._animId = null;
     this._lastTimestamp = -1;
+    this._lastVideoTime = -1;
     this.status = 'idle';
     this.fps = 0;
     this.confidence = 0;
@@ -162,6 +163,7 @@ export class PoseMonitor {
     await this._video.play();
 
     this._lastTimestamp = -1;
+    this._lastVideoTime = -1;
     this._processFrame();
   }
 
@@ -184,6 +186,7 @@ export class PoseMonitor {
     await this._video.play();
 
     this._lastTimestamp = -1;
+    this._lastVideoTime = -1;
     this._processFrame();
   }
 
@@ -379,7 +382,8 @@ export class PoseMonitor {
   _processFrame() {
     if (!this._active) return;
 
-    if (this._video.readyState >= 2) {
+    if (this._video.readyState >= 2 && this._video.currentTime !== this._lastVideoTime) {
+      this._lastVideoTime = this._video.currentTime;
       const now = performance.now();
       if (now > this._lastTimestamp) {
         try {

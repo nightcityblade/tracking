@@ -33,6 +33,13 @@ export class FaceTracker {
     this._gazeScaleY = 1.2;
     this._headScaleX = 1.8;
     this._headScaleY = 3.0;
+
+    // Eye-openness ratio below this is treated as a blink: skip gaze update
+    // so closed-eye frames don't inject garbage points into the heatmap.
+    this._eyeOpenThreshold = 0.12;
+    // Last processed video frame time — avoids re-running inference on a frame
+    // we already analysed (camera ~30fps vs rAF up to 60fps).
+    this._lastVideoTime = -1;
   }
 
   async load() {
@@ -98,6 +105,7 @@ export class FaceTracker {
     await this._video.play();
 
     this._lastTimestamp = -1;
+    this._lastVideoTime = -1;
     this._processFrame();
   }
 
@@ -122,13 +130,18 @@ export class FaceTracker {
     await this._video.play();
 
     this._lastTimestamp = -1;
+    this._lastVideoTime = -1;
     this._processFrame();
   }
 
   _processFrame() {
     if (!this._active) return;
 
-    if (this._video.readyState >= 2) {
+    // Only run inference when the video has actually advanced to a new frame.
+    // The wall-clock timestamp still feeds MediaPipe (it requires a monotonic
+    // increasing value), but the currentTime guard skips duplicate frames.
+    if (this._video.readyState >= 2 && this._video.currentTime !== this._lastVideoTime) {
+      this._lastVideoTime = this._video.currentTime;
       const now = performance.now();
       if (now > this._lastTimestamp) {
         try {
@@ -171,8 +184,16 @@ export class FaceTracker {
   _onResults(results) {
     if (!this._active) return;
 
-    const cw = this._meshCanvas.width = this._meshCanvas.clientWidth * 2;
-    const ch = this._meshCanvas.height = this._meshCanvas.clientHeight * 2;
+    // Reassign the backing store only when the element size changes — setting
+    // canvas.width/height every frame forces a full buffer reallocation and clear.
+    const targetW = this._meshCanvas.clientWidth * 2;
+    const targetH = this._meshCanvas.clientHeight * 2;
+    if (this._meshCanvas.width !== targetW || this._meshCanvas.height !== targetH) {
+      this._meshCanvas.width = targetW;
+      this._meshCanvas.height = targetH;
+    }
+    const cw = this._meshCanvas.width;
+    const ch = this._meshCanvas.height;
     const ctx = this._meshCtx;
     ctx.clearRect(0, 0, cw, ch);
 
@@ -201,11 +222,13 @@ export class FaceTracker {
     const LEI = lm[133], LEO = lm[33];
     const REI = lm[362], REO = lm[263];
 
-    // Iris X ratio within eye
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+    // Iris X ratio within eye (clamped — an iris "outside" the corners is noise)
     const lw = LEO.x - LEI.x;
     const rw = REO.x - REI.x;
-    const lRatioX = lw !== 0 ? (leftIris.x - LEI.x) / lw : 0.5;
-    const rRatioX = rw !== 0 ? (rightIris.x - REI.x) / rw : 0.5;
+    const lRatioX = lw !== 0 ? clamp01((leftIris.x - LEI.x) / lw) : 0.5;
+    const rRatioX = rw !== 0 ? clamp01((rightIris.x - REI.x) / rw) : 0.5;
     const irisX = ((lRatioX + rRatioX) / 2 - 0.5) * 2;
 
     // Iris Y ratio within eye
@@ -213,9 +236,16 @@ export class FaceTracker {
     const RET = lm[386], REB = lm[374];
     const lh = LEB.y - LET.y;
     const rh = REB.y - RET.y;
-    const lRatioY = lh > 0 ? (leftIris.y - LET.y) / lh : 0.5;
-    const rRatioY = rh > 0 ? (rightIris.y - RET.y) / rh : 0.5;
+    const lRatioY = lh > 0 ? clamp01((leftIris.y - LET.y) / lh) : 0.5;
+    const rRatioY = rh > 0 ? clamp01((rightIris.y - RET.y) / rh) : 0.5;
     const irisY = ((lRatioY + rRatioY) / 2 - 0.5) * 2;
+
+    // Blink rejection: eye openness = vertical opening relative to eye width.
+    // During a blink the lids collapse and the iris Y ratio becomes meaningless,
+    // so we drop the frame instead of recording a spurious gaze point.
+    const openL = Math.abs(lw) > 0 ? Math.abs(lh) / Math.abs(lw) : 1;
+    const openR = Math.abs(rw) > 0 ? Math.abs(rh) / Math.abs(rw) : 1;
+    if ((openL + openR) / 2 < this._eyeOpenThreshold) return null;
 
     // Head pose
     const nose = lm[1], chin = lm[152], forehead = lm[10];
@@ -283,12 +313,13 @@ export class FaceTracker {
       ctx.fill();
     }
 
+    // Dense point cloud — fillRect avoids a beginPath()/arc() per point, which
+    // is ~468 path allocations every frame. Visually identical at this size.
     ctx.fillStyle = 'rgba(88, 166, 255, 0.15)';
-    for (let i = 0; i < Math.min(landmarks.length, 468); i++) {
+    const n = Math.min(landmarks.length, 468);
+    for (let i = 0; i < n; i++) {
       const p = landmarks[i];
-      ctx.beginPath();
-      ctx.arc(p.x * w, p.y * h, 1, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(p.x * w - 1, p.y * h - 1, 2, 2);
     }
   }
 }
